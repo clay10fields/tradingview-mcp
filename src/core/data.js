@@ -2,11 +2,13 @@
  * Core data access logic.
  */
 import { evaluate, evaluateAsync, KNOWN_PATHS, safeString } from '../connection.js';
+import { waitForBars } from '../wait.js';
 
 const MAX_OHLCV_BARS = 500;
 const MAX_TRADES = 20;
 const CHART_API = KNOWN_PATHS.chartApi;
 const BARS_PATH = KNOWN_PATHS.mainSeriesBars;
+const OHLCV_READINESS_TIMEOUT_MS = 8000;
 
 function buildGraphicsJS(collectionName, mapKey, filter) {
   return `
@@ -59,8 +61,40 @@ function buildGraphicsJS(collectionName, mapKey, filter) {
   `;
 }
 
-export async function getOhlcv({ count, summary } = {}) {
+export async function getOhlcv({ count, summary, expected_symbol, expected_timeframe, readiness_timeout_ms } = {}) {
   const limit = Math.min(count || 100, MAX_OHLCV_BARS);
+  const readyTimeout = Number.isFinite(readiness_timeout_ms) ? readiness_timeout_ms : OHLCV_READINESS_TIMEOUT_MS;
+
+  // Gate the extraction on actual chart readiness rather than racing it.
+  // waitForBars probes mainSeries().bars() directly so we know there's real
+  // data — and optionally validates the chart is showing the symbol/tf the
+  // caller asked for, which catches "default workspace, set_symbol failed
+  // silently" failure modes.
+  const readiness = await waitForBars(expected_symbol || null, expected_timeframe || null, readyTimeout);
+  if (!readiness.ready) {
+    // Return a structured failure (NOT a throw) so callers can branch on
+    // .reason and surface useful diagnostics. NeuroTrader's retry loop
+    // already keys on "still loading" — keep that phrase in the message
+    // for backward compatibility.
+    return {
+      success: false,
+      error: 'Could not extract OHLCV data. The chart may still be loading.',
+      reason: readiness.reason,
+      diagnostics: {
+        chart_symbol: readiness.state?.symbol ?? null,
+        chart_resolution: readiness.state?.resolution ?? null,
+        total_bars: readiness.state?.totalBars ?? 0,
+        first_index: readiness.state?.firstIndex ?? null,
+        last_index: readiness.state?.lastIndex ?? null,
+        last_bar_valid: readiness.state?.lastBarValid ?? false,
+        loading_spinner: readiness.state?.loadingSpinner ?? false,
+        elapsed_ms: readiness.elapsedMs,
+        expected_symbol: expected_symbol ?? null,
+        expected_timeframe: expected_timeframe ?? null,
+      },
+    };
+  }
+
   let data;
   try {
     data = await evaluate(`
@@ -77,10 +111,25 @@ export async function getOhlcv({ count, summary } = {}) {
         return {bars: result, total_bars: bars.size(), source: 'direct_bars'};
       })()
     `);
-  } catch { data = null; }
+  } catch (e) {
+    return {
+      success: false,
+      error: 'Could not extract OHLCV data. The chart may still be loading.',
+      reason: 'eval_threw: ' + (e.message || 'unknown'),
+      diagnostics: { readiness_state: readiness.state },
+    };
+  }
 
   if (!data || !data.bars || data.bars.length === 0) {
-    throw new Error('Could not extract OHLCV data. The chart may still be loading.');
+    return {
+      success: false,
+      error: 'Could not extract OHLCV data. The chart may still be loading.',
+      reason: 'eval_returned_no_bars',
+      diagnostics: {
+        readiness_state: readiness.state,
+        eval_total_bars: data ? data.total_bars : null,
+      },
+    };
   }
 
   if (summary) {

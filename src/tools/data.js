@@ -3,11 +3,14 @@ import { jsonResult } from './_format.js';
 import * as core from '../core/data.js';
 
 export function registerDataTools(server) {
-  server.tool('data_get_ohlcv', 'Get OHLCV bar data from the chart. Use summary=true for compact stats instead of all bars (saves context).', {
+  server.tool('data_get_ohlcv', 'Get OHLCV bar data from the chart. Use summary=true for compact stats instead of all bars (saves context). Returns success:false with diagnostics if the chart isn\'t ready or doesn\'t match expected_symbol/expected_timeframe.', {
     count: z.coerce.number().optional().describe('Number of bars to retrieve (max 500, default 100)'),
     summary: z.coerce.boolean().optional().describe('Return summary stats (high, low, open, close, avg volume, range) instead of all bars — much smaller output'),
-  }, async ({ count, summary }) => {
-    try { return jsonResult(await core.getOhlcv({ count, summary })); }
+    expected_symbol: z.string().optional().describe('Optional ticker to validate (substring match either way, e.g. "BTCUSDT" matches "BINANCE:BTCUSDT"). Catches silent set_symbol failures.'),
+    expected_timeframe: z.string().optional().describe('Optional resolution to validate ("60" for 1h, "D" for 1d, etc.).'),
+    readiness_timeout_ms: z.coerce.number().optional().describe('How long to wait for bars to load before giving up (default 8000ms).'),
+  }, async ({ count, summary, expected_symbol, expected_timeframe, readiness_timeout_ms }) => {
+    try { return jsonResult(await core.getOhlcv({ count, summary, expected_symbol, expected_timeframe, readiness_timeout_ms })); }
     catch (err) { return jsonResult({ success: false, error: err.message }, true); }
   });
 
