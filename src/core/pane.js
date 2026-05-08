@@ -139,7 +139,7 @@ export async function setSymbol({ index, symbol }) {
 
   // Focus the target pane first
   await focus({ index: idx });
-  await new Promise(r => setTimeout(r, 300));
+  await new Promise(r => setTimeout(r, 600));
 
   // Now set symbol on the now-active chart
   await evaluateAsync(`
@@ -147,7 +147,7 @@ export async function setSymbol({ index, symbol }) {
       var chart = window.TradingViewApi._activeChartWidgetWV.value();
       return new Promise(function(resolve) {
         chart.setSymbol(${safeString(symbol)}, {});
-        setTimeout(resolve, 500);
+        setTimeout(resolve, 1200);
       });
     })()
   `);

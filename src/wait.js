@@ -22,7 +22,7 @@ import { evaluate, KNOWN_PATHS } from './connection.js';
 
 const DEFAULT_TIMEOUT_MS = 12000;
 const POLL_INTERVAL_MS = 250;
-const STABLE_SAMPLES_REQUIRED = 2;
+const STABLE_SAMPLES_REQUIRED = 3;
 
 /**
  * Single-shot probe of the chart's price series.
